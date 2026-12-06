@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jungle Planner</title>
+<style>
+:root{--bg:#0b1116;--panel:#121b23;--line:#243541;--gold:#c8aa6e;--teal:#3fb6c9;--red:#d9605a;--text:#e6e1d3;--mute:#8d9aa5}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,Segoe UI,sans-serif}
+h1,h2,h3{font-family:Georgia,'Times New Roman',serif;font-weight:600;margin:0}
+header{padding:22px 20px 10px;max-width:1000px;margin:auto;display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+h1{font-size:28px;color:var(--gold)}
+.sub{color:var(--mute);font-size:13px}
+main{max-width:1000px;margin:auto;padding:0 20px 40px}
+.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+button{background:var(--panel);color:var(--text);border:1px solid var(--line);padding:8px 14px;border-radius:4px;cursor:pointer;font:inherit}
+button:hover{border-color:var(--gold)}
+button.on{background:var(--red);border-color:var(--red);color:#fff}
+button:focus-visible,input:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+.draft{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:16px 0}
+@media(max-width:640px){.draft{grid-template-columns:1fr}}
+.team{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:14px}
+.team h2{font-size:18px;margin-bottom:10px}
+.team.you h2{color:var(--teal)}.team.foe h2{color:var(--red)}
+.slot{display:grid;grid-template-columns:62px 1fr;gap:8px;align-items:center;margin-bottom:8px}
+.slot label{color:var(--mute);font-size:13px}
+.slot input{width:100%;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:4px;padding:8px 10px;font:inherit}
+.slot.active input{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold)}
+.slot.ok input{border-color:#3d6b57}
+#status{color:var(--mute);font-size:13px;min-height:20px}
+section.res{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:16px;margin-top:16px}
+section.res h2{font-size:20px;margin-bottom:4px}
+.row{display:grid;grid-template-columns:150px 1fr 1fr 130px;gap:10px;align-items:center;padding:7px 0;border-top:1px solid var(--line)}
+@media(max-width:640px){.row{grid-template-columns:1fr 1fr;}.row .nm,.row .vd{grid-column:1/-1}}
+.nm{font-weight:600}
+.track{background:var(--bg);height:10px;border-radius:5px;overflow:hidden}
+.fill{height:100%}
+.you .fill{background:var(--teal)}.foe .fill{background:var(--red)}
+.vd{font-size:13px}.lead{color:var(--teal)}.trail{color:var(--red)}.even{color:var(--mute)}
+.lane{border-top:1px solid var(--line);padding:10px 0}
+.lane b{font-family:Georgia,serif;font-size:17px}
+.score{float:right;color:var(--gold);font-family:Georgia,serif;font-size:20px}
+.lane p{margin:4px 0 0;color:var(--mute);font-size:13px}
+.plan{border-left:3px solid var(--gold);padding:4px 12px;margin:10px 0;color:var(--text)}
+.note{color:var(--mute);font-size:12px;margin-top:14px}
+
+select{background:var(--panel);color:var(--text);border:1px solid var(--line);padding:8px 10px;border-radius:4px;font:inherit}
+.mapwrap{display:grid;grid-template-columns:minmax(260px,480px) 1fr;gap:18px;margin-top:10px}
+@media(max-width:700px){.mapwrap{grid-template-columns:1fr}}
+.mapwrap svg{width:100%;height:auto;border:1px solid var(--line);border-radius:6px;background:#0d151b}
+.pl{border-top:1px solid var(--line);padding:10px 0}
+.pl:first-child{border-top:0}
+.pl b{font-family:Georgia,serif;font-size:17px}
+.pl p{margin:4px 0;font-size:14px}
+.tag{display:inline-block;border:1px solid var(--gold);color:var(--gold);border-radius:3px;padding:0 6px;font-size:12px;margin-left:6px}
+</style>
+</head>
+<body>
+<header>
+  <div><h1>Jungle Planner</h1><div class="sub" id="ver">Loading champion data…</div></div>
+  <div class="bar">
+    <select id="side" aria-label="Your side"><option value="blue">I am blue side</option><option value="red">I am red side</option></select>
+    <button id="mic" type="button">Start voice</button>
+    <button id="clear" type="button">Clear draft</button>
+    <button id="refresh" type="button">Refresh patch data</button>
+  </div>
+</header>
+<main>
+  <div id="status">Say or type a champion name. Voice fills the highlighted slot, then moves to the next.</div>
+  <div class="draft">
+    <div class="team you"><h2>Your team</h2><div id="you"></div></div>
+    <div class="team foe"><h2>Enemy team</h2><div id="foe"></div></div>
+  </div>
+  <datalist id="champs"></datalist>
+  <div id="out"></div>
+  <p class="note">Scores are rule-based guesses read from champion tags, stats and ability text. Adjust the numbers in the RULES section of this file to match your own game sense. This page does not talk to the Riot client.</p>
+</main>
+<script>
+/* ---------- RULES: edit these to tune the planner ---------- */
+const RULES = {
+  hardCC: /stun|root|snare|knock(s|ing)? (up|back|aside)|airborne|suppress|charm|fear|taunt|sleep|pull|polymorph|immobiliz|ground(s|ed)?\b|drag/i,
+  slow: /slow/i,
+  mobility: /dash|leap|blink|teleport|jump|vault|lunge|charges? (to|toward)|flies|rush/i,
+  defense: /shield|untargetable|invulnerable|stasis|invisible|camouflage|stealth|cleanse|immune/i,
+  aoe: /nearby|all enemies|enemies in|in an area|area|cone|surrounding|each enemy|wave/i,
+  leadGap: 1.5
+};
+const SLOTS = [
+  ['you','Top'],['you','Jungle'],['you','Mid'],['you','Bot'],['you','Support'],
+  ['foe','Top'],['foe','Jungle'],['foe','Mid'],['foe','Bot'],['foe','Support']
+];
+const LANES = { Top:[0], Mid:[2], Bot:[3,4] };
+
+let version = '', champs = {}, picks = Array(10).fill(null), active = 0, cache = {};
+const $ = s => document.querySelector(s);
+const clamp = n => Math.max(0, Math.min(10, n));
+const norm = s => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+/* ---------- Data Dragon ---------- */
+async function loadChamps(force) {
+  try {
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem('jp-champs') || 'null'); } catch (e) {}
+    const vs = await (await fetch('https://ddragon.leagueoflegends.com/api/versions.json')).json();
+    version = vs[0];
+    if (!force && saved && saved.version === version) { champs = saved.champs; }
+    else {
+      const j = await (await fetch(`https://ddragon.leagueoflegends.com/cdn/${version}/data/en_US/champion.json`)).json();
+      champs = {};
+      Object.values(j.data).forEach(c => champs[c.id] = { id: c.id, name: c.name });
+      try { localStorage.setItem('jp-champs', JSON.stringify({ version, champs })); } catch (e) {}
+      cache = {};
+    }
+    $('#ver').textContent = `Patch data ${version} · ${Object.keys(champs).length} champions`;
+    $('#champs').innerHTML = Object.values(champs).map(c => `<option value="${c.name}">`).join('');
+  } catch (e) {
+    $('#ver').textContent = 'Could not load champion data. Check your internet and press Refresh patch data.';
+  }
+}
+async function detail(c) {
+  if (cache[c.id]) return cache[c.id];
+  const j = await (await fetch(`https://ddragon.leagueoflegends.com/cdn/${version}/data/en_US/champion/${c.id}.json`)).json();
+  return cache[c.id] = profile(j.data[c.id]);
+}
+
+/* ---------- Scoring ---------- */
+function profile(d) {
+  const clean = t => (t || '').replace(/\{\{[^}]*\}\}/g, ' ').replace(/<[^>]+>/g, ' ');
+  const sp = d.spells.map(s => clean(s.name + ' ' + s.description + ' ' + s.tooltip));
+  const n = re => sp.filter(t => re.test(t)).length;
+  const has = t => d.tags.includes(t);
+  const hard = n(RULES.hardCC), slow = n(RULES.slow), mob = n(RULES.mobility), def = n(RULES.defense), aoe = n(RULES.aoe);
+  const cc = clamp(hard * 3 + slow * 1.5);
+  const mobS = clamp(mob * 3.5);
+  const esc = clamp(mob * 3 + def * 3 + (has('Tank') ? 1 : 0));
+  const duel = clamp((d.stats.attackdamage - 50) * 0.5 + (d.stats.hp - 540) / 12 + (has('Fighter') ? 2 : 0));
+  const clear = clamp(2 + aoe * 2.2 + (has('Fighter') || has('Mage') || has('Tank') ? 1 : 0));
+  const gank = clamp(cc * 0.55 + mobS * 0.45 + (has('Assassin') || has('Fighter') ? 1 : 0));
+  return {
+    name: d.name, cc, esc, hard, mob,
+    wc: {
+      'Power farming': clear,
+      'Camping a lane': clamp(cc * 0.5 + duel * 0.3 + mobS * 0.2 + (has('Tank') ? 1 : 0)),
+      'Ganking': gank,
+      'Counter-jungling': clamp(duel * 0.5 + mobS * 0.3 + cc * 0.2),
+      'Objective control': clamp(clear * 0.5 + duel * 0.3 + (has('Marksman') || has('Mage') ? 2 : 0)),
+      'Counter-ganking': esc
+    }
+  };
+}
+
+/* ---------- Matching (typed or spoken) ---------- */
+function lev(a, b) {
+  const m = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j++) m[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++)
+    m[i][j] = Math.min(m[i-1][j] + 1, m[i][j-1] + 1, m[i-1][j-1] + (a[i-1] === b[j-1] ? 0 : 1));
+  return m[a.length][b.length];
+}
+function findChamp(text) {
+  const q = norm(text); if (!q) return null;
+  const list = Object.values(champs);
+  let hit = list.find(c => norm(c.name) === q || norm(c.id) === q);
+  if (hit) return hit;
+  hit = list.find(c => norm(c.name).startsWith(q) && q.length >= 3);
+  if (hit) return hit;
+  let best = null, bd = 99;
+  list.forEach(c => { const d = Math.min(lev(q, norm(c.name)), lev(q, norm(c.id))); if (d < bd) { bd = d; best = c; } });
+  return bd <= Math.max(1, Math.floor(q.length / 4)) ? best : null;
+}
+
+/* ---------- UI ---------- */
+function buildSlots() {
+  ['you', 'foe'].forEach(side => $('#' + side).innerHTML = '');
+  SLOTS.forEach(([side, role], i) => {
+    const d = document.createElement('div'); d.className = 'slot'; d.id = 's' + i;
+    d.innerHTML = `<label for="i${i}">${role}</label><input id="i${i}" list="champs" autocomplete="off" placeholder="Champion">`;
+    $('#' + side).appendChild(d);
+    const inp = d.querySelector('input');
+    inp.addEventListener('focus', () => setActive(i));
+    inp.addEventListener('change', () => setPick(i, findChamp(inp.value), inp.value));
+  });
+  setActive(0);
+}
+function setActive(i) {
+  active = i;
+  document.querySelectorAll('.slot').forEach((s, k) => s.classList.toggle('active', k === i));
+}
+function setPick(i, champ, raw) {
+  picks[i] = champ;
+  const inp = $('#i' + i);
+  if (champ) inp.value = champ.name;
+  $('#s' + i).classList.toggle('ok', !!champ);
+  if (!champ && raw) $('#status').textContent = `No champion matches "${raw}". Try again.`;
+  else $('#status').textContent = champ ? `${SLOTS[i][0] === 'you' ? 'Your' : 'Enemy'} ${SLOTS[i][1]}: ${champ.name}` : '';
+  analyze();
+}
+
+async function analyze() {
+  const out = $('#out');
+  if (!picks[1] || !picks[6]) { out.innerHTML = ''; return; }
+  out.innerHTML = '<section class="res">Working it out…</section>';
+  const P = await Promise.all(picks.map(c => c ? detail(c) : null));
+  const me = P[1], foe = P[6];
+  let html = `<section class="res"><h2>${me.name} vs ${foe.name}</h2><div class="sub">Win conditions, your jungler against theirs</div>`;
+  const diffs = [];
+  Object.keys(me.wc).forEach(k => {
+    const a = me.wc[k], b = foe.wc[k], d = a - b;
+    diffs.push([k, d]);
+    const v = d > RULES.leadGap ? ['You lead', 'lead'] : d < -RULES.leadGap ? ['They lead', 'trail'] : ['Even', 'even'];
+    html += `<div class="row"><div class="nm">${k}</div>
+      <div class="you"><div class="track"><div class="fill" style="width:${a * 10}%"></div></div></div>
+      <div class="foe"><div class="track"><div class="fill" style="width:${b * 10}%"></div></div></div>
+      <div class="vd ${v[1]}">${v[0]} (${d > 0 ? '+' : ''}${d.toFixed(1)})</div></div>`;
+  });
+  diffs.sort((x, y) => y[1] - x[1]);
+  const best = diffs.filter(x => x[1] > RULES.leadGap).slice(0, 2).map(x => x[0]);
+  const worst = diffs.filter(x => x[1] < -RULES.leadGap).slice(-2).map(x => x[0]);
+  html += `<div class="plan">${best.length ? 'Play to: ' + best.join(' and ') + '.' : 'No clear edge. Play for tempo and follow your lanes.'}
+    ${worst.length ? '<br>Avoid trading in: ' + worst.join(' and ') + '.' : ''}</div></section>`;
+
+  const lanes = Object.entries(LANES).map(([lane, idx]) => {
+    const mine = idx.map(i => P[i]).filter(Boolean), theirs = idx.map(i => P[i + 5]).filter(Boolean);
+    if (!theirs.length) return null;
+    const avg = (arr, k) => arr.reduce((s, x) => s + x[k], 0) / (arr.length || 1);
+    const vuln = 10 - avg(theirs, 'esc');
+    const score = clamp(vuln * 0.6 + avg(mine, 'cc') * 0.2 + me.wc['Ganking'] * 0.2);
+    const why = [];
+    theirs.forEach(t => why.push(t.esc <= 3 ? `${t.name} has little escape` : t.esc >= 7 ? `${t.name} has strong escape or defense` : `${t.name} has some escape`));
+    if (mine.length && avg(mine, 'cc') >= 5) why.push(`your laner${mine.length > 1 ? 's' : ''} add crowd control for follow-up`);
+    return { lane, score, why: why.join('. ') + '.' };
+  }).filter(Boolean).sort((a, b) => b.score - a.score);
+
+  html += `<section class="res"><h2>Where to gank first</h2><div class="sub">Ranked by chance the gank lands</div>`;
+  html += lanes.length ? lanes.map((l, i) => `<div class="lane"><span class="score">${l.score.toFixed(1)}</span><b>${i === 0 ? 'Start here: ' : ''}${l.lane}</b><p>${l.why}</p></div>`).join('')
+    : '<p class="sub">Add enemy laners to see a path.</p>';
+  html += '</section>';
+  html += pathingHTML(P);
+  out.innerHTML = html;
+}
+
+
+/* ---------- Jungle pathing ---------- */
+const CAMPS_BLUE = {'Gromp':[60,285],'Blue Sentinel':[110,325],'Wolves':[165,295],'Raptors':[265,345],'Red Brute':[310,385],'Krugs':[350,435]};
+const ORD_B = ['Blue Sentinel','Gromp','Wolves','Raptors','Red Brute','Krugs'];
+const ORD_R = ['Red Brute','Krugs','Raptors','Wolves','Blue Sentinel','Gromp'];
+const LANE_PT = { top:[45,215], mid:[210,290], bot:[290,455] };
+const refl = ([x, y]) => [500 - x, 500 - y];
+const campPt = (side, k) => side === 'blue' ? CAMPS_BLUE[k] : refl(CAMPS_BLUE[k]);
+const lanePt = (side, l) => side === 'blue' ? LANE_PT[l] : refl(LANE_PT[{ top:'bot', mid:'mid', bot:'top' }[l]]);
+const nearLane = (side, buff) => side === 'blue' ? (buff === 'Blue Sentinel' ? 'top' : 'bot') : (buff === 'Blue Sentinel' ? 'bot' : 'top');
+
+function laneRank(jg, aBase, fBase, P) {
+  const avg = (arr, k) => arr.reduce((s, x) => s + x[k], 0) / (arr.length || 1);
+  const r = Object.entries(LANES).map(([lane, idx]) => {
+    const mine = idx.map(i => P[aBase + i]).filter(Boolean), theirs = idx.map(i => P[fBase + i]).filter(Boolean);
+    if (!theirs.length) return null;
+    return { lane, score: clamp((10 - avg(theirs, 'esc')) * 0.6 + avg(mine, 'cc') * 0.2 + jg.wc['Ganking'] * 0.2) };
+  }).filter(Boolean).sort((a, b) => b.score - a.score);
+  return r.length ? r : [{ lane: 'Mid', score: 0 }];
+}
+
+function plan(jg, side, ranks) {
+  const top = ranks[0], L = top.lane.toLowerCase(), g = jg.wc['Ganking'];
+  let kind, start, n, lvl, why;
+  if (top.score >= 6 && g >= 5) {
+    kind = 'Early gank'; n = 3; lvl = 'level 3';
+    start = L === 'mid' ? 'Blue Sentinel' : (nearLane(side, 'Blue Sentinel') === L ? 'Blue Sentinel' : 'Red Brute');
+    why = `${top.lane} is the easiest lane to catch (${top.score.toFixed(1)}/10) and ${jg.name} has the tools, so clear three camps near it and go.`;
+  } else if (top.score >= 5 && g >= 4 && L !== 'mid') {
+    kind = 'Transition gank'; n = 4; lvl = 'level 4';
+    start = nearLane(side, 'Blue Sentinel') === L ? 'Red Brute' : 'Blue Sentinel';
+    why = `${top.lane} is gankable but far from a safe start, so clear one half, cross the river, and arrive from the other side.`;
+  } else {
+    kind = 'Full clear'; n = 6; lvl = 'level 4 to 6, after your first back';
+    start = nearLane(side, 'Red Brute') === L ? 'Blue Sentinel' : (L === 'mid' ? 'Blue Sentinel' : 'Red Brute');
+    why = top.score ? `No lane is an easy gank (best is ${top.lane}, ${top.score.toFixed(1)}/10), so farm to level 4 first and gank where it works best.` : 'No lane info yet, so this is a standard full clear.';
+  }
+  const order = start === 'Blue Sentinel' ? ORD_B : ORD_R;
+  return { kind, steps: order.slice(0, n), lane: L, laneName: top.lane, lvl, why, cross: kind === 'Transition gank', side, start };
+}
+
+function mapSVG(plans) {
+  const colors = { me: '#3fb6c9', foe: '#d9605a' };
+  let o = `<svg viewBox="0 0 500 500" role="img" aria-label="Jungle route map">
+  <defs>${Object.entries(colors).map(([k, c]) => `<marker id="ar-${k}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="${c}"/></marker>`).join('')}</defs>
+  <polygon points="0,0 45,0 500,455 500,500 455,500 0,45" fill="#173545"/>
+  <polyline points="40,470 40,40 470,40" fill="none" stroke="#243541" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="40,460 460,460 460,40" fill="none" stroke="#243541" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
+  <line x1="60" y1="440" x2="440" y2="60" stroke="#243541" stroke-width="16" stroke-linecap="round"/>
+  <circle cx="45" cy="455" r="16" fill="#1d5560"/><circle cx="455" cy="45" r="16" fill="#6a2f2c"/>`;
+  ['blue', 'red'].forEach(sd => Object.keys(CAMPS_BLUE).forEach(k => { const [x, y] = campPt(sd, k); o += `<circle cx="${x}" cy="${y}" r="6" fill="#33424e"><title>${k}</title></circle>`; }));
+  plans.forEach(({ who, pl }) => {
+    const c = colors[who];
+    const pts = pl.steps.map(k => campPt(pl.side, k));
+    pts.forEach((q, i) => {
+      if (i > 0) {
+        const cross = pl.cross && i === 3, a = pts[i - 1];
+        o += cross
+          ? `<line x1="${a[0]}" y1="${a[1]}" x2="${q[0]}" y2="${q[1]}" stroke="${c}" stroke-width="3" stroke-dasharray="7 5" marker-end="url(#ar-${who})"/>`
+          : `<line x1="${a[0]}" y1="${a[1]}" x2="${q[0]}" y2="${q[1]}" stroke="${c}" stroke-opacity=".45" stroke-width="2"/>`;
+      }
+    });
+    const last = pts[pts.length - 1], lp = lanePt(pl.side, pl.lane);
+    o += `<line x1="${last[0]}" y1="${last[1]}" x2="${lp[0]}" y2="${lp[1]}" stroke="${c}" stroke-width="3" stroke-dasharray="7 5" marker-end="url(#ar-${who})"/>`;
+    pts.forEach((q, i) => { o += `<circle cx="${q[0]}" cy="${q[1]}" r="11" fill="${c}"/><text x="${q[0]}" y="${q[1] + 4}" text-anchor="middle" font-size="12" font-weight="700" fill="#0b1116">${i + 1}</text>`; });
+  });
+  return o + '</svg>';
+}
+
+function pathingHTML(P) {
+  const mySide = $('#side').value, foeSide = mySide === 'blue' ? 'red' : 'blue';
+  const me = P[1], foe = P[6];
+  const mp = plan(me, mySide, laneRank(me, 0, 5, P)), fp = plan(foe, foeSide, laneRank(foe, 5, 0, P));
+  const line = pl => pl.steps.map((k, i) => `${i + 1} ${k}`).join(' → ') + ` → gank ${pl.laneName} (${pl.lvl})`;
+  const card = (who, j, pl, label) => `<div class="pl"><b style="color:${who === 'me' ? 'var(--teal)' : 'var(--red)'}">${label}: ${j.name}</b><span class="tag">${pl.kind}</span>
+    <p>${line(pl)}</p><p class="sub">${pl.why}</p></div>`;
+  const edge = me.wc['Counter-jungling'] - foe.wc['Counter-jungling'];
+  const second = fp.steps[fp.steps.length > 1 ? 1 : 0];
+  const inv = edge > RULES.leadGap
+    ? `You win the invade. Their route starts at ${fp.steps[0]}, so take their ${fp.start === 'Blue Sentinel' ? 'Red Brute' : 'Blue Sentinel'} when they walk away from it.`
+    : edge < -RULES.leadGap ? `They win the invade. Ward your ${mp.start === 'Blue Sentinel' ? 'Red Brute' : 'Blue Sentinel'} and expect them around your second camp.`
+    : 'Neither jungler has a clear invade edge, so mirror their side or take the opposite one.';
+  return `<section class="res"><h2>Jungle paths</h2><div class="sub">Solid numbers are the camp order. Dashed arrows are a cross or a gank.</div>
+  <div class="mapwrap">${mapSVG([{ who: 'me', pl: mp }, { who: 'foe', pl: fp }])}
+  <div>${card('me', me, mp, 'You')}${card('foe', foe, fp, 'Enemy (likely)')}<div class="pl"><p>${inv}</p></div></div></div></section>`;
+}
+
+/* ---------- Voice ---------- */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, listening = false;
+function toggleMic() {
+  if (!SR) { $('#status').textContent = 'Voice input needs Chrome or Edge. You can still type names.'; return; }
+  if (listening) { listening = false; rec.stop(); $('#mic').textContent = 'Start voice'; $('#mic').classList.remove('on'); return; }
+  rec = new SR(); rec.lang = 'en-US'; rec.continuous = true; rec.interimResults = false;
+  rec.onresult = ev => {
+    const text = ev.results[ev.results.length - 1][0].transcript.trim();
+    const c = findChamp(text);
+    if (!c) { $('#status').textContent = `Heard "${text}". No match, say it again.`; return; }
+    setPick(active, c);
+    const next = picks.findIndex(p => !p);
+    if (next >= 0) { setActive(next); $('#i' + next).scrollIntoView({ block: 'nearest' }); }
+  };
+  rec.onerror = e => { $('#status').textContent = 'Voice error: ' + e.error + '. Allow microphone access and open the page through Live Server.'; };
+  rec.onend = () => { if (listening) { try { rec.start(); } catch (e) {} } };
+  listening = true; rec.start();
+  $('#mic').textContent = 'Stop voice'; $('#mic').classList.add('on');
+}
+
+$('#mic').onclick = toggleMic;
+$('#side').onchange = analyze;
+$('#clear').onclick = () => { picks = Array(10).fill(null); buildSlots(); $('#out').innerHTML = ''; $('#status').textContent = 'Draft cleared.'; };
+$('#refresh').onclick = async () => { $('#ver').textContent = 'Refreshing…'; await loadChamps(true); };
+buildSlots();
+loadChamps(false);
+</script>
+</body>
+</html>
